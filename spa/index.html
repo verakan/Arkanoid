@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SPA Game</title>
+    <link rel="stylesheet" href="styles/style.css">
+</head>
+<body>
+    <div id="app">
+        <!-- Шапка -->
+        <header id="app-header">
+            <div class="logo">
+                <div class="logo-icon">🎮</div>
+                <h1>Arkanoid</h1>
+            </div>
+            <div id="user-info">
+                <div class="user-avatar" id="user-avatar" onclick="switchToProfilePage()">?</div>
+            </div>
+        </header>
+
+        <!-- Навигация -->
+        <nav id="main-nav" class="navigation">
+            <button class="nav-btn" onclick="switchToMainPage()">
+                <span class="nav-icon">🏠</span> Главная
+            </button>
+            <button class="nav-btn" onclick="switchToGamePage()">
+                <span class="nav-icon">🎮</span> Игра
+            </button>
+            <button class="nav-btn" onclick="switchToScorePage()">
+                <span class="nav-icon">🏆</span> Рекорды
+            </button>
+            <button class="nav-btn" onclick="switchToProfilePage()">
+                <span class="nav-icon">👤</span> Профиль
+            </button>
+            <button class="nav-btn" onclick="switchToRulesPage()">
+                <span class="nav-icon">📖</span> Правила
+            </button>
+            <button class="nav-btn" onclick="switchToAuthPage()" id="auth-btn">
+                <span class="nav-icon">🔑</span> Войти
+            </button>
+        </nav>
+
+        <!-- Основной контент -->
+        <main id="IPage" class="page-container">
+            <!-- Содержимое будет загружено здесь -->
+        </main>
+
+        <!-- Подвал -->
+        <footer id="app-footer">
+            <p>© 2026 Arkanoid. Все права защищены.</p>
+        </footer>
+    </div>
+
+    <!-- Подключаем SQL.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/sql-wasm.js"></script>
+    
+    <!-- Подключаем все JS файлы в правильном порядке -->
+    <script src="utils/storage.js"></script>
+    <script src="pages/Auth.js"></script>
+    <script src="pages/game/core.js"></script>
+    <script src="pages/game/powerups.js"></script>
+    <script src="pages/game/fullscreen.js"></script>
+    <script src="pages/game/drawing.js"></script>
+    <script src="pages/game/physics.js"></script>
+    <script src="pages/game/ui.js"></script>
+    <script src="pages/game/levels.js"></script>
+    <script src="pages/game/storage.js"></script>
+    <script src="pages/Game.js"></script>
+    <script src="pages/Main.js"></script>
+    <script src="pages/Profile.js"></script>
+    <script src="pages/Rules.js"></script>
+    <script src="pages/Score.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
