@@ -1,0 +1,7 @@
+node_modules/ 
+.DS_Store 
+.env 
+*.log 
+client/node_modules/ 
+.vscode/ 
+Thumbs.db 

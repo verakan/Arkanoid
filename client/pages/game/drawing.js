@@ -550,47 +550,34 @@ function drawGameOverScreen() {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     
-    // Текст GAME OVER
-    ctx.font = 'bold 60px Arial, sans-serif';
-    ctx.fillStyle = '#f72585';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    
-    // Тень текста
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
-    ctx.shadowBlur = 15;
-    ctx.shadowOffsetX = 3;
-    ctx.shadowOffsetY = 3;
-    
-    ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 60);
-    
-    // Счет
-    ctx.font = 'bold 40px Arial, sans-serif';
-    ctx.fillStyle = '#4cc9f0';
-    ctx.fillText(`Счет: ${game.score}`, canvas.width / 2, canvas.height / 2);
-    
-    // Уровень
-    ctx.font = 'bold 30px Arial, sans-serif';
-    ctx.fillStyle = '#ff9e00';
-    ctx.fillText(`Достигнут уровень: ${game.level}`, canvas.width / 2, canvas.height / 2 + 50);
-    
-    // Инструкция
-    ctx.font = '20px Arial, sans-serif';
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText('Нажмите "Сбросить" чтобы начать заново', canvas.width / 2, canvas.height / 2 + 100);
-    
-    // Сбрасываем тень
+    // Сброс свойств для чёткости
     ctx.shadowColor = 'transparent';
     ctx.shadowBlur = 0;
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     
-    // Анимация пульсации
-    const pulse = Math.sin(Date.now() / 500) * 0.2 + 1;
-    ctx.font = `bold ${60 * pulse}px Arial, sans-serif`;
-    ctx.fillStyle = `rgba(247, 37, 133, ${0.5 + pulse * 0.3})`;
+    // СТАТИЧНАЯ надпись GAME OVER
+    ctx.font = 'bold 60px Arial, sans-serif';
+    ctx.fillStyle = '#f72585';
     ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 60);
+    
+    // Остальной текст
+    ctx.font = 'bold 40px Arial, sans-serif';
+    ctx.fillStyle = '#4cc9f0';
+    ctx.fillText(`Счет: ${game.score}`, canvas.width / 2, canvas.height / 2);
+    
+    ctx.font = 'bold 30px Arial, sans-serif';
+    ctx.fillStyle = '#ff9e00';
+    ctx.fillText(`Достигнут уровень: ${game.level}`, canvas.width / 2, canvas.height / 2 + 50);
+    
+    ctx.font = '20px Arial, sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('Нажмите "Сбросить" чтобы начать заново', canvas.width / 2, canvas.height / 2 + 100);
 }
+
+
 
 // Экспортируем функции отрисовки
 window.drawGame = drawGame;
