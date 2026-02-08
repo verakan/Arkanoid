@@ -1,4 +1,4 @@
-// Страница авторизации
+// Страница авторизации (исправленная версия для localStorage)
 async function loadAuthPage() {
     console.log("Loading Auth page...");
     
@@ -22,7 +22,7 @@ async function loadAuthPage() {
                 </button>
             </div>
             
-            <!-- Форма входа (по умолчанию видима) -->
+            <!-- Форма входа -->
             <div id="login-form" style="background: white; padding: 2rem; border-radius: var(--border-radius); box-shadow: var(--shadow);">
                 <div class="form-group">
                     <label class="form-label">Имя пользователя</label>
@@ -46,7 +46,7 @@ async function loadAuthPage() {
                 </div>
             </div>
             
-            <!-- Форма регистрации (скрыта по умолчанию) -->
+            <!-- Форма регистрации -->
             <div id="register-form" style="background: white; padding: 2rem; border-radius: var(--border-radius); box-shadow: var(--shadow); display: none;">
                 <div class="form-group">
                     <label class="form-label">Имя пользователя</label>
@@ -91,11 +91,9 @@ function switchAuthTab(tab) {
     const registerTab = document.getElementById('register-tab');
     
     if (tab === 'login') {
-        // Показываем форму входа
         if (loginForm) loginForm.style.display = 'block';
         if (registerForm) registerForm.style.display = 'none';
         
-        // Обновляем активную вкладку
         if (loginTab) {
             loginTab.style.color = 'var(--primary)';
             loginTab.style.borderBottom = '3px solid var(--primary)';
@@ -107,11 +105,9 @@ function switchAuthTab(tab) {
             registerTab.style.fontWeight = 'normal';
         }
     } else if (tab === 'register') {
-        // Показываем форму регистрации
         if (loginForm) loginForm.style.display = 'none';
         if (registerForm) registerForm.style.display = 'block';
         
-        // Обновляем активную вкладку
         if (loginTab) {
             loginTab.style.color = 'var(--dark)';
             loginTab.style.borderBottom = 'none';
@@ -125,22 +121,7 @@ function switchAuthTab(tab) {
     }
 }
 
-// Быстрый демо-вход
-function quickDemoLogin() {
-    // Автозаполняем поля для демо-входа
-    const loginUsername = document.getElementById('login-username');
-    const loginPassword = document.getElementById('login-password');
-    
-    if (loginUsername) loginUsername.value = 'demo';
-    if (loginPassword) loginPassword.value = 'demo123';
-    
-    // Переключаем на вкладку входа
-    switchAuthTab('login');
-    
-    // Показываем сообщение
-    showAuthMessage('Демо-данные заполнены. Нажмите "Войти" для быстрого доступа.', 'info');
-}
-
+// Обработка входа
 async function handleLogin() {
     const username = document.getElementById('login-username')?.value;
     const password = document.getElementById('login-password')?.value;
@@ -151,83 +132,26 @@ async function handleLogin() {
     }
     
     try {
-        const users = window.executeSQL(
-            'SELECT * FROM users WHERE username = ?',
-            [username]
-        );
+        // Используем новую функцию loginUser из script.js
+        const result = loginUser(username, password);
         
-        // Демо-пользователь для тестирования
-        if (users.length === 0) {
-            if (username === 'demo' && password === 'demo123') {
-                // Создаем демо-пользователя
-                const demoUser = {
-                    id: 1,
-                    username: 'demo',
-                    email: 'demo@example.com',
-                    level: 5,
-                    best_score: 15000,
-                    total_games: 25,
-                    total_score: 50000
-                };
-                
-                // Обновляем глобальную переменную
-                if (window.updateCurrentUser) {
-                    window.updateCurrentUser(demoUser);
-                }
-                
-                showAuthMessage('Демо вход выполнен успешно!', 'success');
-                
-                setTimeout(() => {
-                    window.location.hash = '#Main';
-                }, 1000);
-                return;
-            }
-            
-            showAuthMessage('Пользователь не найден', 'error');
-            return;
-        }
-        
-        const user = users[0];
-        const hash = await StorageUtils.hashPassword(password);
-        
-        // Простая проверка пароля (для демо)
-        if (hash === user.password_hash || password === 'demo123') {
-            const userData = {
-                id: user.id,
-                username: user.username,
-                email: user.email,
-                level: user.level || 1,
-                best_score: user.best_score || 0,
-                total_games: user.total_games || 0,
-                total_score: user.total_score || 0
-            };
-            
-            // Обновляем глобальную переменную через функцию
-            if (window.updateCurrentUser) {
-                window.updateCurrentUser(userData);
-            }
-            
-            // Обновляем время входа
-            window.executeSQL(
-                'UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = ?',
-                [user.id]
-            );
-            
+        if (result.success) {
             showAuthMessage('Вход выполнен успешно!', 'success');
             
             setTimeout(() => {
                 window.location.hash = '#Main';
             }, 1000);
-            
         } else {
-            showAuthMessage('Неверный пароль', 'error');
+            showAuthMessage(result.message, 'error');
         }
+        
     } catch (error) {
         console.error("Ошибка входа:", error);
         showAuthMessage('Ошибка входа в систему', 'error');
     }
 }
 
+// Обработка регистрации
 async function handleRegister() {
     const username = document.getElementById('reg-username')?.value;
     const email = document.getElementById('reg-email')?.value;
@@ -250,49 +174,18 @@ async function handleRegister() {
     }
     
     try {
-        // Проверяем существование пользователя
-        const existingUser = window.executeSQL(
-            'SELECT id FROM users WHERE username = ?',
-            [username]
-        );
+        // Используем новую функцию registerUser из script.js
+        const result = registerUser(username, password, email);
         
-        if (existingUser.length > 0) {
-            showAuthMessage('Имя пользователя уже занято', 'error');
-            return;
-        }
-        
-        // Хешируем пароль
-        const hash = await StorageUtils.hashPassword(password);
-        
-        // Создаем пользователя
-        window.executeSQL(
-            'INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)',
-            [username, email || null, hash]
-        );
-        
-        // Получаем ID нового пользователя
-        const newUser = window.executeSQL(
-            'SELECT * FROM users WHERE username = ?',
-            [username]
-        )[0];
-        
-        if (newUser && window.updateCurrentUser) {
-            const userData = {
-                id: newUser.id,
-                username: newUser.username,
-                email: newUser.email,
-                level: newUser.level || 1,
-                best_score: newUser.best_score || 0
-            };
+        if (result.success) {
+            showAuthMessage('Регистрация успешна! Вы вошли в систему', 'success');
             
-            window.updateCurrentUser(userData);
+            setTimeout(() => {
+                window.location.hash = '#Main';
+            }, 1000);
+        } else {
+            showAuthMessage(result.message, 'error');
         }
-        
-        showAuthMessage('Регистрация успешна! Вы вошли в систему', 'success');
-        
-        setTimeout(() => {
-            window.location.hash = '#Main';
-        }, 1000);
         
     } catch (error) {
         console.error("Ошибка регистрации:", error);
@@ -313,7 +206,6 @@ function showAuthMessage(message, type = 'error') {
 
 // При загрузке страницы устанавливаем обработчики
 document.addEventListener('DOMContentLoaded', function() {
-    // Если на странице авторизации, инициализируем табы
     if (window.location.hash === '#Auth') {
         setTimeout(() => {
             switchAuthTab('login');
@@ -321,10 +213,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 });
 
-// Добавляем экспорт функций для глобального доступа
+// Экспорт функций
 window.loadAuthPage = loadAuthPage;
 window.switchAuthTab = switchAuthTab;
 window.handleLogin = handleLogin;
 window.handleRegister = handleRegister;
-window.quickDemoLogin = quickDemoLogin;
 window.showAuthMessage = showAuthMessage;

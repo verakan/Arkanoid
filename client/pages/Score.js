@@ -1,69 +1,47 @@
-// Страница рекордов
+// Страница рекордов (исправленная для localStorage)
 async function loadScorePage() {
     console.log("Loading Score page...");
     
-    let topPlayers = [];
+    // Используем новые функции из script.js
+    let topPlayers = getTopPlayers(20); // Берем топ-20 игроков
+    const totalPlayers = getTotalPlayers();
     let userPosition = null;
     
-    try {
-        // Получаем ЛУЧШИЕ результаты каждого пользователя (максимальный счет)
-        topPlayers = window.executeSQL(`
-            SELECT 
-                username,
-                MAX(score) as best_score,
-                MAX(level) as max_level,
-                MAX(achieved_date) as last_date
-            FROM leaderboard 
-            GROUP BY username 
-            ORDER BY best_score DESC 
-            LIMIT 20
-        `);
-        
-        console.log("Топ игроков:", topPlayers);
-        
-        // Если текущий пользователь авторизован, получаем его позицию
-        if (window.currentUser) {
-            const userStats = window.getUserByUsername(window.currentUser.username);
-            if (userStats && userStats.best_score > 0) {
-                // Находим позицию пользователя в рейтинге
-                const userRank = window.executeSQL(`
-                    SELECT COUNT(*) + 1 as rank
-                    FROM (
-                        SELECT username, MAX(score) as best_score
-                        FROM leaderboard 
-                        GROUP BY username
-                    ) grouped_scores
-                    WHERE grouped_scores.best_score > ?
-                `, [userStats.best_score]);
-                
-                userPosition = {
-                    rank: userRank[0]?.rank || 0,
-                    best_score: userStats.best_score,
-                    level: userStats.level || 1,
-                    total_games: userStats.total_games || 0
-                };
-            }
+    console.log("Топ игроков:", topPlayers);
+    
+    // Если текущий пользователь авторизован, получаем его позицию
+    if (window.currentUser) {
+        const userStats = getUserStats(window.currentUser.username);
+        if (userStats) {
+            // Получаем позицию в рейтинге из статистики
+            userPosition = {
+                rank: userStats.rank || 0,
+                best_score: userStats.best_score || 0,
+                level: userStats.level || 1,
+                total_games: userStats.total_games || 0,
+                total_score: userStats.total_score || 0
+            };
         }
-        
-    } catch (error) {
-        console.error("Ошибка загрузки рекордов:", error);
     }
     
     // Если нет данных, показываем демо данные
     if (topPlayers.length === 0) {
         topPlayers = [
-            { username: 'Player1', best_score: 15000, max_level: 15, last_date: '2024-01-15' },
-            { username: 'Player2', best_score: 12000, max_level: 12, last_date: '2024-01-14' },
-            { username: 'Player3', best_score: 10000, max_level: 10, last_date: '2024-01-13' },
-            { username: 'Player4', best_score: 8500, max_level: 9, last_date: '2024-01-12' },
-            { username: 'Player5', best_score: 7200, max_level: 8, last_date: '2024-01-11' },
-            { username: 'Player6', best_score: 6000, max_level: 7, last_date: '2024-01-10' },
-            { username: 'Player7', best_score: 5000, max_level: 6, last_date: '2024-01-09' },
-            { username: 'Player8', best_score: 4000, max_level: 5, last_date: '2024-01-08' },
-            { username: 'Player9', best_score: 3000, max_level: 4, last_date: '2024-01-07' },
-            { username: 'Player10', best_score: 2000, max_level: 3, last_date: '2024-01-06' }
+            { username: 'Player1', score: 15000, level: 15 },
+            { username: 'Player2', score: 12000, level: 12 },
+            { username: 'Player3', score: 10000, level: 10 },
+            { username: 'Player4', score: 8500, level: 9 },
+            { username: 'Player5', score: 7200, level: 8 },
+            { username: 'Player6', score: 6000, level: 7 },
+            { username: 'Player7', score: 5000, level: 6 },
+            { username: 'Player8', score: 4000, level: 5 },
+            { username: 'Player9', score: 3000, level: 4 },
+            { username: 'Player10', score: 2000, level: 3 }
         ];
     }
+    
+    // Получаем даты последних рекордов для игроков
+    const leaderboardEntries = getLeaderboard(100); // Берем последние 100 записей
     
     return `
         <h2 style="color: var(--dark); margin-bottom: 20px;">🏆 Таблица рекордов</h2>
@@ -72,7 +50,7 @@ async function loadScorePage() {
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
                 <h3 style="color: var(--dark); margin: 0;">Лучшие игроки</h3>
                 <div style="color: var(--gray-dark); font-size: 0.9rem;">
-                    Всего игроков: <span style="font-weight: bold; color: var(--primary);">${window.getTotalPlayers()}</span>
+                    Всего игроков: <span style="font-weight: bold; color: var(--primary);">${totalPlayers}</span>
                 </div>
             </div>
             
@@ -100,6 +78,13 @@ async function loadScorePage() {
                             else if (index === 1) medal = '🥈';
                             else if (index === 2) medal = '🥉';
                             
+                            // Находим дату последнего рекорда для игрока
+                            let lastDate = '—';
+                            const playerEntry = leaderboardEntries.find(entry => entry.username === player.username);
+                            if (playerEntry && playerEntry.achieved_date) {
+                                lastDate = formatDate(playerEntry.achieved_date);
+                            }
+                            
                             return `
                                 <tr style="${rowStyle} border-bottom: 1px solid #e9ecef;">
                                     <td style="padding: 12px; text-align: center; font-weight: bold; font-size: 1.1rem;">
@@ -109,15 +94,15 @@ async function loadScorePage() {
                                         ${isCurrentUser ? '⭐ ' : ''}${player.username}
                                     </td>
                                     <td style="padding: 12px; text-align: right; font-weight: bold; font-size: 1.1rem; color: var(--primary);">
-                                        ${player.best_score.toLocaleString()}
+                                        ${player.score.toLocaleString()}
                                     </td>
                                     <td style="padding: 12px; text-align: center;">
-                                        <span style="display: inline-block; padding: 4px 12px; background: ${getLevelColor(player.max_level || 1)}; color: white; border-radius: 20px; font-size: 0.9rem; font-weight: bold;">
-                                            ${player.max_level || 1}
+                                        <span style="display: inline-block; padding: 4px 12px; background: ${getLevelColor(player.level || 1)}; color: white; border-radius: 20px; font-size: 0.9rem; font-weight: bold;">
+                                            ${player.level || 1}
                                         </span>
                                     </td>
                                     <td style="padding: 12px; text-align: center; color: var(--gray-dark); font-size: 0.9rem;">
-                                        ${formatDate(player.last_date)}
+                                        ${lastDate}
                                     </td>
                                 </tr>
                             `;
@@ -215,7 +200,7 @@ function renderUserPosition(userPosition) {
                 <div style="padding: 15px; background: #f8f9fa; border-radius: var(--border-radius); text-align: center;">
                     <div style="font-size: 0.9rem; color: var(--gray-dark); margin-bottom: 5px;">Всего очков</div>
                     <div style="font-size: 1.5rem; font-weight: bold; color: var(--warning);">
-                        ${(window.currentUser?.total_score || 0).toLocaleString()}
+                        ${(userPosition.total_score || 0).toLocaleString()}
                     </div>
                 </div>
             </div>

@@ -1,4 +1,4 @@
-// Страница профиля (упрощенная версия)
+// Страница профиля (исправленная для localStorage)
 async function loadProfilePage() {
     console.log("Loading Profile page...");
     console.log("Current user in Profile:", window.currentUser);
@@ -15,48 +15,35 @@ async function loadProfilePage() {
         `;
     }
     
-    let userData = {};
-    try {
-        const result = window.executeSQL(
-            'SELECT * FROM users WHERE id = ?',
-            [window.currentUser.id]
-        );
-        userData = result[0] || window.currentUser;
-        
-        // Обновляем текущего пользователя актуальными данными
-        if (userData) {
-            window.updateCurrentUser(userData);
-        }
-    } catch (error) {
-        console.error("Ошибка загрузки данных пользователя:", error);
-        userData = window.currentUser;
+    // Используем новую функцию getUserStats из script.js
+    let userStats = getUserStats(window.currentUser.username);
+    if (!userStats) {
+        // Если статистики нет, используем данные из currentUser
+        userStats = window.currentUser;
     }
     
-    // Рассчитываем звание пользователя (только по очкам, без уровня)
-    const rankInfo = calculateUserRank(userData.total_score || 0);
-    const rankProgress = calculateRankProgress(userData.total_score || 0, rankInfo.rank_name);
+    // Обновляем текущего пользователя актуальными данными
+    if (userStats) {
+        updateCurrentUser(userStats);
+    }
+    
+    // Рассчитываем звание пользователя
+    const rankInfo = calculateUserRank(userStats.total_score || 0);
+    const rankProgress = calculateRankProgress(userStats.total_score || 0, rankInfo.rank_name);
     
     // Форматируем даты
-    const registrationDate = userData.registration_date ? 
-        new Date(userData.registration_date + 'Z').toLocaleDateString('ru-RU', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric'
-        }) : 'Неизвестно';
+    const registrationDate = userStats.registration_date ? 
+        formatDate(userStats.registration_date) : 'Неизвестно';
 
-    const lastLoginDate = userData.last_login ? 
-        new Date(userData.last_login + 'Z').toLocaleDateString('ru-RU', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            timeZone: 'Europe/Moscow'
-        }) : 'Неизвестно';
+    const lastLoginDate = userStats.last_login ? 
+        formatDate(userStats.last_login, true) : 'Неизвестно';
     
     // Рассчитываем средний счет
-    const avgScore = userData.total_games > 0 ? 
-        Math.floor((userData.total_score || 0) / (userData.total_games || 1)) : 0;
+    const avgScore = userStats.total_games > 0 ? 
+        Math.floor((userStats.total_score || 0) / (userStats.total_games || 1)) : 0;
+    
+    // Получаем позицию в рейтинге
+    const userRank = userStats.rank || '—';
     
     return `
         <h2 style="color: var(--dark); margin-bottom: 20px;">👤 Мой профиль</h2>
@@ -85,7 +72,7 @@ async function loadProfilePage() {
                     </div>
                     
                     <h3 style="color: var(--dark); margin-bottom: 5px;">${window.currentUser.username}</h3>
-                    ${userData.email ? `<div style="color: var(--gray-dark); font-size: 0.9rem;">${userData.email}</div>` : ''}
+                    ${userStats.email ? `<div style="color: var(--gray-dark); font-size: 0.9rem;">${userStats.email}</div>` : ''}
                     
                     <!-- Звание -->
                     <div style="margin-top: 10px;">
@@ -157,19 +144,19 @@ async function loadProfilePage() {
                     <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; margin-bottom: 25px;">
                         <div style="padding: 20px; background: linear-gradient(135deg, #4cc9f0 0%, #4361ee 100%); 
                                  color: white; border-radius: var(--border-radius); text-align: center;">
-                            <div style="font-size: 2.2rem; font-weight: 700; margin-bottom: 5px;">${userData.best_score || 0}</div>
+                            <div style="font-size: 2.2rem; font-weight: 700; margin-bottom: 5px;">${userStats.best_score || 0}</div>
                             <div style="font-size: 0.9rem; opacity: 0.9;">Лучший результат</div>
                         </div>
                         
                         <div style="padding: 20px; background: linear-gradient(135deg, #06d6a0 0%, #4cc9f0 100%); 
                                  color: white; border-radius: var(--border-radius); text-align: center;">
-                            <div style="font-size: 2.2rem; font-weight: 700; margin-bottom: 5px;">${userData.total_games || 0}</div>
+                            <div style="font-size: 2.2rem; font-weight: 700; margin-bottom: 5px;">${userStats.total_games || 0}</div>
                             <div style="font-size: 0.9rem; opacity: 0.9;">Всего игр</div>
                         </div>
                         
                         <div style="padding: 20px; background: linear-gradient(135deg, #f72585 0%, #4361ee 100%); 
                                  color: white; border-radius: var(--border-radius); text-align: center;">
-                            <div style="font-size: 2.2rem; font-weight: 700; margin-bottom: 5px;">${userData.total_score || 0}</div>
+                            <div style="font-size: 2.2rem; font-weight: 700; margin-bottom: 5px;">${userStats.total_score || 0}</div>
                             <div style="font-size: 0.9rem; opacity: 0.9;">Всего очков</div>
                         </div>
                         
@@ -185,13 +172,13 @@ async function loadProfilePage() {
                         <div style="padding: 15px; background: #f8f9fa; border-radius: var(--border-radius); text-align: center;">
                             <div style="font-size: 0.9rem; color: var(--gray-dark); margin-bottom: 5px;">Процент побед</div>
                             <div style="font-size: 1.5rem; font-weight: bold; color: #f72585;">
-                                ${userData.total_games > 0 ? '100%' : '0%'}
+                                ${userStats.total_games > 0 ? '100%' : '0%'}
                             </div>
                         </div>
                         <div style="padding: 15px; background: #f8f9fa; border-radius: var(--border-radius); text-align: center;">
                             <div style="font-size: 0.9rem; color: var(--gray-dark); margin-bottom: 5px;">Место в рейтинге</div>
                             <div style="font-size: 1.5rem; font-weight: bold; color: #4361ee;">
-                                ${window.getUserStats ? (window.getUserStats(window.currentUser.username)?.rank || '—') : '—'}
+                                ${userRank}
                             </div>
                         </div>
                     </div>
@@ -203,7 +190,7 @@ async function loadProfilePage() {
                     
                     <div style="text-align: center; margin-bottom: 25px;">
                         <div style="font-size: 3rem; color: #4361ee; margin-bottom: 10px;">
-                            ${userData.total_games || 0}
+                            ${userStats.total_games || 0}
                         </div>
                         <div style="font-size: 0.9rem; color: var(--gray-dark);">
                             сыгранных игр
@@ -246,7 +233,7 @@ async function loadProfilePage() {
                                 <div style="background: ${rankInfo.badge_color}10; padding: 10px; border-radius: 8px; text-align: center;">
                                     <div style="font-size: 0.75rem; color: var(--gray-dark); margin-bottom: 4px;">Уже пройдено</div>
                                     <div style="font-size: 1.2rem; font-weight: bold; color: ${rankInfo.badge_color};">${rankProgress.progress}%</div>
-                                    <div style="font-size: 0.7rem; color: var(--gray-dark);">${userData.total_score || 0} / ${rankProgress.nextRank.min_score} очков</div>
+                                    <div style="font-size: 0.7rem; color: var(--gray-dark);">${userStats.total_score || 0} / ${rankProgress.nextRank.min_score} очков</div>
                                 </div>
                                 
                                 <div style="background: ${rankProgress.nextRank.badge_color}10; padding: 10px; border-radius: 8px; text-align: center;">
@@ -285,38 +272,19 @@ async function loadProfilePage() {
 // Функция для выхода из профиля
 function logoutUser() {
     if (confirm('Вы уверены, что хотите выйти из профиля?')) {
-        // Очищаем данные пользователя
-        window.updateCurrentUser(null);
-        localStorage.removeItem('currentUser');
-        
-        // Показываем сообщение о выходе
-        const container = document.getElementById('IPage');
-        container.innerHTML = `
-            <div style="text-align: center; padding: 50px;">
-                <div style="font-size: 4rem; color: #4361ee; margin-bottom: 20px;">👋</div>
-                <h2 style="color: var(--dark); margin-bottom: 15px;">Вы успешно вышли из профиля</h2>
-                <p style="color: var(--gray-dark); margin-bottom: 25px;">
-                    Все ваши данные сохранены. Вы можете войти снова в любое время.
-                </p>
-                <div style="display: flex; justify-content: center; gap: 15px;">
-                    <button onclick="switchToMainPage()" class="btn-primary" style="font-size: 1.1rem; padding: 12px 30px;">
-                        <span style="margin-right: 8px;">🏠</span> На главную
-                    </button>
-                    <button onclick="switchToAuthPage()" class="btn-secondary" style="font-size: 1.1rem; padding: 12px 30px;">
-                        <span style="margin-right: 8px;">🔑</span> Войти снова
-                    </button>
-                </div>
-            </div>
-        `;
-        
-        // Обновляем навигационную панель (если есть)
-        if (window.updateNavigation) {
-            window.updateNavigation();
+        // Используем функцию logout из script.js
+        if (window.logout) {
+            window.logout();
+        } else {
+            // Резервный вариант
+            updateCurrentUser(null);
+            localStorage.removeItem('currentUser');
+            switchToMainPage();
         }
     }
 }
 
-// Обновленная функция для расчета звания пользователя (без уровня)
+// Функция для расчета звания пользователя
 function calculateUserRank(totalScore) {
     const ranks = [
         { rank_name: 'Новичок', min_score: 0, badge_color: '#6c757d', badge_icon: '🌱', description: 'Только начинаете свой путь' },
@@ -329,7 +297,7 @@ function calculateUserRank(totalScore) {
         { rank_name: 'Бог игры', min_score: 250000, badge_color: '#ff0000', badge_icon: '🔥', description: 'Божественный уровень мастерства' }
     ];
     
-    // Находим самое высокое звание, которое соответствует требованиям
+    // Находим самое высокое звание
     let highestRank = ranks[0];
     for (const rank of ranks) {
         if (totalScore >= rank.min_score) {
@@ -340,7 +308,7 @@ function calculateUserRank(totalScore) {
     return highestRank;
 }
 
-// Обновленная функция для расчета прогресса до следующего звания (без уровня)
+// Функция для расчета прогресса
 function calculateRankProgress(totalScore, currentRankName) {
     const ranks = [
         { rank_name: 'Новичок', min_score: 0 },
@@ -353,14 +321,12 @@ function calculateRankProgress(totalScore, currentRankName) {
         { rank_name: 'Бог игры', min_score: 250000 }
     ];
     
-    // Находим текущее и следующее звание
     const currentRankIndex = ranks.findIndex(r => r.rank_name === currentRankName);
     
     if (currentRankIndex === -1) {
         return { progress: 0, nextRank: null };
     }
     
-    // Если это последнее звание
     if (currentRankIndex === ranks.length - 1) {
         return { progress: 100, nextRank: null, isMaxRank: true };
     }
@@ -368,7 +334,6 @@ function calculateRankProgress(totalScore, currentRankName) {
     const currentRank = ranks[currentRankIndex];
     const nextRank = ranks[currentRankIndex + 1];
     
-    // Рассчитываем прогресс
     const scoreRange = nextRank.min_score - currentRank.min_score;
     const userProgress = totalScore - currentRank.min_score;
     const progressPercentage = Math.min(100, Math.floor((userProgress / scoreRange) * 100));
@@ -502,59 +467,45 @@ async function updateUserProfile(event) {
     }
     
     try {
-        // Проверяем, не занято ли новое имя пользователя
-        if (username !== window.currentUser.username) {
-            const existingUser = window.getUserByUsername(username);
-            if (existingUser && existingUser.id !== window.currentUser.id) {
+        // Для localStorage нужно обновить данные вручную
+        // Получаем пользователя из базы данных
+        const user = getUserByUsername(window.currentUser.username);
+        if (!user) {
+            alert('Пользователь не найден');
+            return false;
+        }
+        
+        // Проверяем, не занято ли имя
+        if (username !== user.username) {
+            const existingUser = getUserByUsername(username);
+            if (existingUser) {
                 alert('Пользователь с таким именем уже существует');
                 return false;
             }
         }
         
-        // Подготавливаем данные для обновления
-        const updates = {};
-        updates.username = username;
-        if (email) updates.email = email;
+        // Обновляем данные пользователя
+        user.username = username;
+        user.email = email;
         
-        // Если пароль указан, хешируем его
+        // Обновляем пароль если изменили
         if (password) {
-            updates.password_hash = await window.StorageUtils.hashPassword(password);
+            user.password_hash = hashPassword(password);
         }
         
-        // Обновляем пользователя в БД
-        const sql = `
-            UPDATE users 
-            SET username = ?, 
-                email = ?
-                ${password ? ', password_hash = ?' : ''}
-            WHERE id = ?
-        `;
-        
-        const params = password ? 
-            [username, email, updates.password_hash, window.currentUser.id] :
-            [username, email, window.currentUser.id];
-        
-        window.executeSQL(sql, params);
+        // Сохраняем изменения
+        saveDatabase();
         
         // Обновляем текущего пользователя
-        const updatedUser = window.getUserById(window.currentUser.id);
-        if (updatedUser) {
-            window.updateCurrentUser(updatedUser);
-            
-            // Если изменили имя, сообщаем о необходимости перелогина
-            if (username !== window.currentUser.username) {
-                alert('Имя пользователя изменено. Для применения изменений потребуется войти заново.');
-                setTimeout(() => {
-                    logoutUser();
-                }, 2000);
-            }
-        }
+        updateCurrentUser(user);
         
         closeEditProfileModal();
         
         // Перезагружаем страницу профиля
         setTimeout(() => {
-            window.renderPage();
+            if (window.renderPage) {
+                window.renderPage();
+            }
         }, 500);
         
         return true;
@@ -648,54 +599,60 @@ async function confirmDeleteAccount() {
     }
     
     try {
-        // Удаляем пользователя из БД
+        // Удаляем пользователя из localStorage базы
         const userId = window.currentUser.id;
         
-        // Начинаем транзакцию для удаления всех связанных данных
-        window.executeSQL('BEGIN TRANSACTION');
-        
-        try {
-            // Удаляем записи из связанных таблиц
-            window.executeSQL('DELETE FROM leaderboard WHERE user_id = ?', [userId]);
-            window.executeSQL('DELETE FROM game_sessions WHERE user_id = ?', [userId]);
-            
-            // Удаляем пользователя
-            window.executeSQL('DELETE FROM users WHERE id = ?', [userId]);
-            
-            // Подтверждаем транзакцию
-            window.executeSQL('COMMIT');
-            
-            // Выходим из системы
-            window.updateCurrentUser(null);
-            localStorage.removeItem('currentUser');
-            
-            // Закрываем модальное окно
-            closeDeleteAccountModal();
-            
-            // Показываем сообщение об успешном удалении
-            const container = document.getElementById('IPage');
-            container.innerHTML = `
-                <div style="text-align: center; padding: 50px;">
-                    <div style="font-size: 4rem; color: #dc3545; margin-bottom: 20px;">🗑️</div>
-                    <h2 style="color: var(--dark); margin-bottom: 15px;">Аккаунт успешно удален</h2>
-                    <p style="color: var(--gray-dark); margin-bottom: 25px;">
-                        Все ваши данные были полностью удалены из системы.
-                    </p>
-                    <button onclick="switchToMainPage()" class="btn-primary" style="font-size: 1.1rem; padding: 12px 30px;">
-                        <span style="margin-right: 8px;">🏠</span> На главную
-                    </button>
-                </div>
-            `;
-            
-        } catch (error) {
-            // Откатываем транзакцию при ошибке
-            window.executeSQL('ROLLBACK');
-            throw error;
+        // Удаляем пользователя из массива users
+        const userIndex = database.users.findIndex(u => u.id === userId);
+        if (userIndex !== -1) {
+            database.users.splice(userIndex, 1);
         }
+        
+        // Удаляем записи лидерборда пользователя
+        database.leaderboard = database.leaderboard.filter(entry => entry.user_id !== userId);
+        
+        // Удаляем игровые сессии пользователя
+        database.game_sessions = database.game_sessions.filter(session => session.user_id !== userId);
+        
+        // Сохраняем изменения
+        saveDatabase();
+        
+        // Выходим из системы
+        logout();
+        
+        // Закрываем модальное окно
+        closeDeleteAccountModal();
+        
+        alert('Аккаунт успешно удален');
         
     } catch (error) {
         console.error("Ошибка удаления аккаунта:", error);
         alert('Ошибка при удалении аккаунта. Попробуйте еще раз.');
+    }
+}
+
+// Вспомогательная функция для форматирования даты
+function formatDate(dateString, includeTime = false) {
+    try {
+        const date = new Date(dateString);
+        if (isNaN(date.getTime())) {
+            return 'Неизвестно';
+        }
+        
+        const options = {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric'
+        };
+        
+        if (includeTime) {
+            options.hour = '2-digit';
+            options.minute = '2-digit';
+        }
+        
+        return date.toLocaleDateString('ru-RU', options);
+    } catch (error) {
+        return 'Неизвестно';
     }
 }
 
@@ -705,9 +662,9 @@ function validateEmail(email) {
     return re.test(email);
 }
 
-// Экспортируем все функции
+// Экспорт функций
 window.loadProfilePage = loadProfilePage;
-window.logoutUser = logoutUser; // Добавлена эта строка
+window.logoutUser = logoutUser;
 window.showEditProfileModal = showEditProfileModal;
 window.closeEditProfileModal = closeEditProfileModal;
 window.updateUserProfile = updateUserProfile;
@@ -717,3 +674,4 @@ window.confirmDeleteAccount = confirmDeleteAccount;
 window.calculateUserRank = calculateUserRank;
 window.calculateRankProgress = calculateRankProgress;
 window.validateEmail = validateEmail;
+window.formatDate = formatDate;

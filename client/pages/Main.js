@@ -1,29 +1,27 @@
-// Главная страница
+// Главная страница (исправленная для localStorage)
 async function loadMainPage() {
     console.log("Loading Main page...");
     
+    // Используем глобальную переменную currentUser из script.js
     const isAuthenticated = window.currentUser !== null;
     let userStats = null;
     
-    if (isAuthenticated) {
-        const result = window.executeSQL(
-            'SELECT * FROM users WHERE id = ?',
-            [window.currentUser.id]
-        );
-        userStats = result[0];
+    if (isAuthenticated && window.currentUser) {
+        // Используем новую функцию getUserStats из script.js
+        userStats = getUserStats(window.currentUser.username);
     }
     
-    const totalPlayers = window.getTotalPlayers();
-    const totalGames = window.getTotalGames();
-    const totalScore = window.getTotalScore();
-    
+    // Используем новые функции из script.js
+    const totalPlayers = getTotalPlayers();
+    const totalGames = getTotalGames();
+    const totalScore = getTotalScore();
     
     return `
         <!-- Hero Section -->
         <div class="hero-section">
             <div class="hero-content">
                 <h1 class="hero-title">Добро пожаловать в увлекательную игру!</h1>
-                <p class="hero-subtitle">Соревнуйтесь с игроками со всего мира и достигайте новых высот</p>
+                <p class="hero-subtitle">Соревнуйтесь с игроками и достигайте новых высот</p>
                 
                 <div class="hero-stats">
                     <div class="stat-item">
@@ -74,7 +72,7 @@ async function loadMainPage() {
                 <div class="feature-icon">🔒</div>
                 <h3 class="feature-title">Безопасность</h3>
                 <p class="feature-description">
-                    Ваши данные надежно защищены современными технологиями
+                    Ваши данные надежно защищены
                 </p>
             </div>
         </div>
@@ -153,8 +151,11 @@ function renderWelcomeSection() {
 function renderUserDashboard(stats) {
     if (!stats) return '';
     
-    const progress = Math.min(100, (stats.experience || 0) % 100);
-    const avgScore = Math.floor((stats.total_score || 0) / (stats.total_games || 1));
+    // Проверяем, что stats содержит нужные поля
+    const best_score = stats.best_score || 0;
+    const total_games = stats.total_games || 0;
+    const total_score = stats.total_score || 0;
+    const avgScore = total_games > 0 ? Math.floor(total_score / total_games) : 0;
     
     return `
         <div style="background: linear-gradient(135deg, #fff 0%, #f8f9ff 100); padding: 40px; border-radius: 24px; box-shadow: 0 15px 35px rgba(67,97,238,0.08); border: 1px solid rgba(67,97,238,0.1); margin: 30px 0;">
@@ -164,7 +165,7 @@ function renderUserDashboard(stats) {
                 <div style="background: white; padding: 25px; border-radius: 16px; text-align: center; box-shadow: 0 8px 20px rgba(76,201,240,0.1); border-left: 4px solid #4cc9f0; transition: all 0.3s ease;" 
                      onmouseover="this.style.transform='translateY(-5px)'" onmouseout="this.style.transform='translateY(0)'">
                     <div style="font-size: 2.2rem; font-weight: 700; color: #4cc9f0; margin-bottom: 8px;">
-                        ${(stats.best_score || 0).toLocaleString()}
+                        ${best_score.toLocaleString()}
                     </div>
                     <div style="font-size: 0.9rem; color: #6c757d; display: flex; align-items: center; justify-content: center; gap: 8px;">
                         Лучший счет
@@ -175,7 +176,7 @@ function renderUserDashboard(stats) {
                 <div style="background: white; padding: 25px; border-radius: 16px; text-align: center; box-shadow: 0 8px 20px rgba(247,37,133,0.1); border-left: 4px solid #06d6a0; transition: all 0.3s ease;"
                      onmouseover="this.style.transform='translateY(-5px)'" onmouseout="this.style.transform='translateY(0)'">
                     <div style="font-size: 2.2rem; font-weight: 700; color:  #06d6a0; margin-bottom: 8px;">
-                        ${stats.total_games || 0}
+                        ${total_games}
                     </div>
                     <div style="font-size: 0.9rem; color: #6c757d; display: flex; align-items: center; justify-content: center; gap: 8px;">
                         Сыграно игр
@@ -186,7 +187,7 @@ function renderUserDashboard(stats) {
                 <div style="background: white; padding: 25px; border-radius: 16px; text-align: center; box-shadow: 0 8px 20px rgba(6,214,160,0.1); border-left: 4px solid #f72585; transition: all 0.3s ease;"
                      onmouseover="this.style.transform='translateY(-5px)'" onmouseout="this.style.transform='translateY(0)'">
                     <div style="font-size: 2.2rem; font-weight: 700; color: #f72585; margin-bottom: 8px;">
-                        ${(stats.total_score || 0).toLocaleString()}
+                        ${total_score.toLocaleString()}
                     </div>
                     <div style="font-size: 0.9rem; color: #6c757d; display: flex; align-items: center; justify-content: center; gap: 8px;">
                         Всего очков
@@ -224,3 +225,6 @@ function renderUserDashboard(stats) {
         </div>
     `;
 }
+
+// Экспорт функций для глобального доступа
+window.loadMainPage = loadMainPage;

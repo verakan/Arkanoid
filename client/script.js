@@ -1,14 +1,21 @@
 "use strict";
 
 // Глобальные переменные
-let db = null;
 let currentUser = null;
 let SPAState = {};
+let database = {
+    users: [],
+    leaderboard: [],
+    game_sessions: [],
+    nextUserId: 1,
+    nextLeaderboardId: 1,
+    nextSessionId: 1
+};
 
 // Функция для обновления текущего пользователя (глобально)
 function updateCurrentUser(user) {
     currentUser = user;
-    window.currentUser = user; // Делаем глобально доступным
+    window.currentUser = user;
     updateNavigation();
     
     if (user) {
@@ -31,7 +38,6 @@ async function initApp() {
         if (savedUser) {
             try {
                 const user = JSON.parse(savedUser);
-                // Загружаем актуальные данные пользователя из БД
                 const freshUser = getUserByUsername(user.username);
                 if (freshUser) {
                     updateCurrentUser(freshUser);
@@ -64,217 +70,141 @@ async function initApp() {
     }
 }
 
-// Инициализация базы данных SQL.js
+// Инициализация базы данных (замена SQL.js на localStorage)
 async function initDatabase() {
+    console.log("Инициализация БД на localStorage...");
+    
     try {
-        if (typeof initSqlJs === 'undefined') {
-            throw new Error('SQL.js не загружен! Пожалуйста, проверьте подключение скрипта SQL.js');
-        }
-        
-        const SQL = await initSqlJs({
-            locateFile: file => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/${file}`
-        });
-        
         // Пробуем загрузить сохраненную базу данных из localStorage
-        let savedDb = localStorage.getItem('arkanoid_db');
+        const savedDb = localStorage.getItem('arkanoid_database');
+        
         if (savedDb) {
             try {
-                const buffer = new Uint8Array(JSON.parse(savedDb).data);
-                db = new SQL.Database(buffer);
+                const parsed = JSON.parse(savedDb);
+                database = parsed;
+                
+                // Миграция для старых версий
+                if (!database.nextUserId) database.nextUserId = 1;
+                if (!database.nextLeaderboardId) database.nextLeaderboardId = 1;
+                if (!database.nextSessionId) database.nextSessionId = 1;
+                
                 console.log("База данных загружена из localStorage");
+                console.log(`Пользователей: ${database.users.length}, Рекордов: ${database.leaderboard.length}`);
             } catch (e) {
                 console.warn("Не удалось загрузить БД, создаем новую:", e);
-                db = new SQL.Database();
+                resetDatabase();
             }
         } else {
-            db = new SQL.Database();
+            resetDatabase();
             console.log("Создана новая база данных");
         }
         
-        createTables();
-        console.log("База данных инициализирована");
+        // Создаем тестового пользователя если база пустая
+        if (database.users.length === 0) {
+            const testUser = {
+                id: database.nextUserId++,
+                username: "test",
+                password_hash: hashPassword("test123"),
+                email: "test@example.com",
+                level: 1,
+                best_score: 1500,
+                total_games: 5,
+                total_score: 7500,
+                registration_date: new Date().toISOString(),
+                last_login: new Date().toISOString()
+            };
+            database.users.push(testUser);
+            saveDatabase();
+            
+            // Добавляем тестовые рекорды
+            for (let i = 1; i <= 5; i++) {
+                database.leaderboard.push({
+                    id: database.nextLeaderboardId++,
+                    user_id: testUser.id,
+                    username: `Player${i}`,
+                    score: Math.floor(Math.random() * 2000) + 1000,
+                    level: Math.floor(Math.random() * 10) + 1,
+                    achieved_date: new Date(Date.now() - i * 86400000).toISOString()
+                });
+            }
+            saveDatabase();
+        }
         
-        // Автосохранение при изменении БД
-        setInterval(saveDatabaseToStorage, 30000);
+        console.log("База данных инициализирована");
         
     } catch (error) {
         console.error("Критическая ошибка БД:", error);
-        throw error; // Пробрасываем ошибку дальше
+        resetDatabase();
     }
 }
 
-// Функция сохранения БД в localStorage
-function saveDatabaseToStorage() {
-    if (!db) return;
-    
+// Сброс базы данных
+function resetDatabase() {
+    database = {
+        users: [],
+        leaderboard: [],
+        game_sessions: [],
+        nextUserId: 1,
+        nextLeaderboardId: 1,
+        nextSessionId: 1
+    };
+    saveDatabase();
+}
+
+// Сохранение базы данных в localStorage
+function saveDatabase() {
     try {
-        const data = db.export();
-        const buffer = Array.from(new Uint8Array(data));
-        localStorage.setItem('arkanoid_db', JSON.stringify({ data: buffer }));
-        console.log("База данных сохранена в localStorage");
+        localStorage.setItem('arkanoid_database', JSON.stringify(database));
     } catch (error) {
         console.error("Ошибка сохранения БД:", error);
     }
 }
 
-// Создание таблиц в БД
-function createTables() {
-    try {
-        // Таблица пользователей
-        db.run(`
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT UNIQUE NOT NULL,
-                password_hash TEXT NOT NULL,
-                email TEXT,
-                level INTEGER DEFAULT 1,
-                best_score INTEGER DEFAULT 0,
-                total_games INTEGER DEFAULT 0,
-                total_score INTEGER DEFAULT 0,
-                registration_date DATETIME DEFAULT CURRENT_TIMESTAMP,
-                last_login DATETIME
-            )
-        `);
-        
-        // Таблица лидерборда
-        db.run(`
-            CREATE TABLE IF NOT EXISTS leaderboard (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                username TEXT NOT NULL,
-                score INTEGER NOT NULL,
-                level INTEGER NOT NULL,
-                achieved_date DATETIME DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (user_id) REFERENCES users(id)
-            )
-        `);
-        
-        // Таблица игровых сессий
-        db.run(`
-            CREATE TABLE IF NOT EXISTS game_sessions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                score INTEGER NOT NULL,
-                level INTEGER NOT NULL,
-                duration INTEGER NOT NULL,
-                start_time DATETIME DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (user_id) REFERENCES users(id)
-            )
-        `);
-        
-        // Создаем индекс для быстрого поиска по лидерборду
-        db.run('CREATE INDEX IF NOT EXISTS idx_leaderboard_score ON leaderboard(score DESC)');
-        db.run('CREATE INDEX IF NOT EXISTS idx_leaderboard_username ON leaderboard(username)');
-        db.run('CREATE INDEX IF NOT EXISTS idx_users_best_score ON users(best_score DESC)');
-        
-        console.log("Таблицы созданы успешно");
-    } catch (error) {
-        console.error("Ошибка создания таблиц:", error);
-        throw error;
-    }
-}
-
-// Функция выполнения SQL запросов
-function executeSQL(sql, params = []) {
-    try {
-        if (!db) {
-            throw new Error("База данных не инициализирована");
-        }
-        
-        console.log("Executing SQL:", sql, "Params:", params);
-        
-        if (sql.trim().toUpperCase().startsWith('SELECT')) {
-            // Для SELECT запросов используем prepare
-            const stmt = db.prepare(sql);
-            if (params && params.length > 0) {
-                stmt.bind(params);
-            }
-            
-            const results = [];
-            while (stmt.step()) {
-                results.push(stmt.getAsObject());
-            }
-            stmt.free();
-            return results;
-        } else {
-            // Для INSERT, UPDATE, DELETE используем run
-            if (params && params.length > 0) {
-                db.run(sql, params);
-            } else {
-                db.run(sql);
-            }
-            
-            // Для INSERT возвращаем ID последней вставленной записи
-            if (sql.trim().toUpperCase().startsWith('INSERT')) {
-                const result = db.exec("SELECT last_insert_rowid() as id");
-                return result[0] ? result[0].values[0][0] : null;
-            }
-            
-            return null;
-        }
-    } catch (error) {
-        console.error("SQL ошибка:", error, "SQL:", sql, "Params:", params);
-        throw error;
-    }
-}
-
 // Получение пользователя по имени
 function getUserByUsername(username) {
-    try {
-        const result = executeSQL('SELECT * FROM users WHERE username = ?', [username]);
-        return result.length > 0 ? result[0] : null;
-    } catch (error) {
-        console.error("Ошибка получения пользователя:", error);
-        return null;
-    }
+    return database.users.find(u => u.username === username) || null;
 }
 
 // Получение пользователя по ID
 function getUserById(id) {
-    try {
-        const result = executeSQL('SELECT * FROM users WHERE id = ?', [id]);
-        return result.length > 0 ? result[0] : null;
-    } catch (error) {
-        console.error("Ошибка получения пользователя по ID:", error);
-        return null;
-    }
+    return database.users.find(u => u.id === id) || null;
 }
 
 // Регистрация нового пользователя
 function registerUser(username, password, email = '') {
     try {
-        // Проверяем, существует ли пользователь
-        const existingUser = getUserByUsername(username);
-        if (existingUser) {
+        if (getUserByUsername(username)) {
             return { 
                 success: false, 
                 message: 'Пользователь с таким именем уже существует' 
             };
         }
         
-        // Хешируем пароль
-        const passwordHash = StorageUtils.hashPassword(password);
+        const passwordHash = hashPassword(password);
         
-        // Вставляем нового пользователя
-        const userId = executeSQL(
-            `INSERT INTO users (username, password_hash, email, registration_date, last_login) 
-             VALUES (?, ?, ?, datetime('now'), datetime('now'))`,
-            [username, passwordHash, email]
-        );
+        const newUser = {
+            id: database.nextUserId++,
+            username: username,
+            password_hash: passwordHash,
+            email: email,
+            level: 1,
+            best_score: 0,
+            total_games: 0,
+            total_score: 0,
+            registration_date: new Date().toISOString(),
+            last_login: new Date().toISOString()
+        };
         
-        if (userId) {
-            const newUser = getUserById(userId);
-            return { 
-                success: true, 
-                user: newUser,
-                message: 'Регистрация успешна!' 
-            };
-        } else {
-            return { 
-                success: false, 
-                message: 'Ошибка при создании пользователя' 
-            };
-        }
+        database.users.push(newUser);
+        saveDatabase();
+
+        updateCurrentUser(newUser);
+        
+        return { 
+            success: true, 
+            user: newUser,
+            message: 'Регистрация успешна!' 
+        };
     } catch (error) {
         console.error("Ошибка регистрации:", error);
         return { 
@@ -285,38 +215,27 @@ function registerUser(username, password, email = '') {
 }
 
 // Авторизация пользователя
+// В script.js функция loginUser должна возвращать успех И обновлять currentUser
 function loginUser(username, password) {
     try {
-        // Получаем пользователя
         const user = getUserByUsername(username);
         if (!user) {
-            return { 
-                success: false, 
-                message: 'Пользователь не найден' 
-            };
+            return { success: false, message: 'Пользователь не найден' };
         }
         
-        // Проверяем пароль
-        const passwordHash = StorageUtils.hashPassword(password);
+        const passwordHash = hashPassword(password);
         if (user.password_hash !== passwordHash) {
-            return { 
-                success: false, 
-                message: 'Неверный пароль' 
-            };
+            return { success: false, message: 'Неверный пароль' };
         }
         
-        // Обновляем время последнего входа
-        executeSQL(
-            'UPDATE users SET last_login = datetime("now") WHERE id = ?',
-            [user.id]
-        );
+        user.last_login = new Date().toISOString();
+        saveDatabase();
         
-        // Получаем обновленного пользователя
-        const updatedUser = getUserById(user.id);
+        updateCurrentUser(user);
         
         return { 
             success: true, 
-            user: updatedUser,
+            user: user,
             message: 'Вход выполнен успешно!' 
         };
     } catch (error) {
@@ -346,46 +265,51 @@ function updateUserStats(username, score, level, duration = 0) {
         }
         
         // Обновляем общую статистику
-        const totalGames = (user.total_games || 0) + 1;
-        const totalScore = (user.total_score || 0) + score;
-        
-        // Обновляем данные в БД
-        executeSQL(
-            `UPDATE users 
-             SET best_score = ?, 
-                 total_games = ?, 
-                 total_score = ?,
-                 last_login = datetime('now')
-             WHERE id = ?`,
-            [bestScore, totalGames, totalScore, user.id]
-        );
+        user.best_score = bestScore;
+        user.total_games = (user.total_games || 0) + 1;
+        user.total_score = (user.total_score || 0) + score;
+        user.last_login = new Date().toISOString();
         
         // Добавляем запись в лидерборд
-        executeSQL(
-            `INSERT INTO leaderboard (user_id, username, score, level, achieved_date) 
-             VALUES (?, ?, ?, ?, datetime('now'))`,
-            [user.id, username, score, level]
-        );
+        const leaderboardEntry = {
+            id: database.nextLeaderboardId++,
+            user_id: user.id,
+            username: username,
+            score: score,
+            level: level,
+            achieved_date: new Date().toISOString()
+        };
+        database.leaderboard.push(leaderboardEntry);
         
         // Добавляем запись об игровой сессии
         if (duration > 0) {
-            executeSQL(
-                `INSERT INTO game_sessions (user_id, score, level, duration, start_time) 
-                 VALUES (?, ?, ?, ?, datetime('now'))`,
-                [user.id, score, level, duration]
-            );
+            const sessionEntry = {
+                id: database.nextSessionId++,
+                user_id: user.id,
+                score: score,
+                level: level,
+                duration: duration,
+                start_time: new Date().toISOString()
+            };
+            database.game_sessions.push(sessionEntry);
         }
+        
+        // Ограничиваем лидерборд (храним только 100 лучших записей)
+        database.leaderboard.sort((a, b) => b.score - a.score);
+        if (database.leaderboard.length > 100) {
+            database.leaderboard = database.leaderboard.slice(0, 100);
+        }
+        
+        // Сохраняем изменения
+        saveDatabase();
         
         // Обновляем текущего пользователя в памяти
         if (currentUser && currentUser.username === username) {
-            const updatedUser = getUserById(user.id);
-            if (updatedUser) {
-                updateCurrentUser(updatedUser);
-            }
+            updateCurrentUser(user);
         }
         
         console.log("Статистика успешно обновлена для пользователя:", username);
-        console.log("Текущий рекорд:", bestScore, "Всего игр:", totalGames, "Всего очков:", totalScore);
+        console.log("Текущий рекорд:", bestScore, "Всего игр:", user.total_games, "Всего очков:", user.total_score);
         
         return true;
     } catch (error) {
@@ -396,107 +320,88 @@ function updateUserStats(username, score, level, duration = 0) {
 
 // Получение общего количества игроков
 function getTotalPlayers() {
-    try {
-        const result = executeSQL('SELECT COUNT(*) as count FROM users');
-        return result[0]?.count || 0;
-    } catch (error) {
-        console.error("Ошибка получения количества игроков:", error);
-        return 0;
-    }
+    return database.users.length;
 }
 
 // Получение общего количества игр
 function getTotalGames() {
-    try {
-        const result = executeSQL('SELECT SUM(total_games) as total FROM users');
-        return result[0]?.total || 0;
-    } catch (error) {
-        console.error("Ошибка получения количества игр:", error);
-        return 0;
-    }
+    return database.users.reduce((sum, user) => sum + (user.total_games || 0), 0);
 }
 
 // Получение общего количества очков
 function getTotalScore() {
-    try {
-        const result = executeSQL('SELECT SUM(total_score) as total FROM users');
-        return result[0]?.total || 0;
-    } catch (error) {
-        console.error("Ошибка получения общего количества очков:", error);
-        return 0;
-    }
+    return database.users.reduce((sum, user) => sum + (user.total_score || 0), 0);
 }
 
 // Получение топа игроков по лучшему результату
 function getTopPlayers(limit = 10) {
-    try {
-        return executeSQL(
-            `SELECT username, best_score as score, level 
-             FROM users 
-             WHERE best_score > 0 
-             ORDER BY best_score DESC 
-             LIMIT ?`,
-            [limit]
-        );
-    } catch (error) {
-        console.error("Ошибка получения топа игроков:", error);
-        return [];
-    }
+    return database.users
+        .filter(u => u.best_score > 0)
+        .sort((a, b) => b.best_score - a.best_score)
+        .slice(0, limit)
+        .map(u => ({
+            username: u.username,
+            score: u.best_score,
+            level: u.level
+        }));
 }
 
 // Получение лидерборда (последние рекорды)
 function getLeaderboard(limit = 10) {
-    try {
-        return executeSQL(
-            `SELECT username, score, level, 
-                    datetime(achieved_date) as achieved_date
-             FROM leaderboard 
-             ORDER BY score DESC 
-             LIMIT ?`,
-            [limit]
-        );
-    } catch (error) {
-        console.error("Ошибка получения лидерборда:", error);
-        return [];
-    }
+    return database.leaderboard
+        .sort((a, b) => b.score - a.score)
+        .slice(0, limit)
+        .map(entry => ({
+            username: entry.username,
+            score: entry.score,
+            level: entry.level,
+            achieved_date: entry.achieved_date
+        }));
 }
 
 // Получение статистики пользователя
 function getUserStats(username) {
-    try {
-        const user = getUserByUsername(username);
-        if (!user) {
-            return null;
-        }
-        
-        // Получаем последние игры пользователя
-        const recentGames = executeSQL(
-            `SELECT score, level, duration, 
-                    datetime(start_time) as start_time
-             FROM game_sessions 
-             WHERE user_id = ? 
-             ORDER BY start_time DESC 
-             LIMIT 5`,
-            [user.id]
-        );
-        
-        // Получаем позицию в рейтинге
-        const rankResult = executeSQL(
-            `SELECT COUNT(*) + 1 as rank
-             FROM users 
-             WHERE best_score > ?`,
-            [user.best_score || 0]
-        );
-        
-        return {
-            ...user,
-            recent_games: recentGames,
-            rank: rankResult[0]?.rank || 0
-        };
-    } catch (error) {
-        console.error("Ошибка получения статистики пользователя:", error);
+    const user = getUserByUsername(username);
+    if (!user) {
         return null;
     }
+    
+    // Получаем последние игры пользователя
+    const recentGames = database.game_sessions
+        .filter(s => s.user_id === user.id)
+        .sort((a, b) => new Date(b.start_time) - new Date(a.start_time))
+        .slice(0, 5)
+        .map(s => ({
+            score: s.score,
+            level: s.level,
+            duration: s.duration,
+            start_time: s.start_time
+        }));
+    
+    // Получаем позицию в рейтинге
+    const sortedUsers = [...database.users]
+        .filter(u => u.best_score > 0)
+        .sort((a, b) => b.best_score - a.best_score);
+    
+    let rank = sortedUsers.findIndex(u => u.id === user.id) + 1;
+    if (rank === 0) rank = sortedUsers.length + 1;
+    
+    return {
+        ...user,
+        recent_games: recentGames,
+        rank: rank
+    };
+}
+
+// Вспомогательная функция для хеширования пароля
+function hashPassword(password) {
+    let hash = 0;
+    for (let i = 0; i < password.length; i++) {
+        const char = password.charCodeAt(i);
+        hash = ((hash << 5) - hash) + char;
+        hash = hash & hash;
+    }
+    return Math.abs(hash).toString(16);
 }
 
 // Роутинг
@@ -608,16 +513,11 @@ function updateNavigation() {
     if (currentUser && currentUser.username) {
         console.log("Updating navigation for user:", currentUser.username);
         
-        // Обновляем отображение пользователя
         if (userSpan) userSpan.textContent = currentUser.username;
-        
-        // Показываем/скрываем кнопки
         if (authBtn) authBtn.style.display = 'none';
         if (logoutBtn) logoutBtn.style.display = 'inline-block';
         if (profileBtn) profileBtn.style.display = 'inline-block';
         if (gameBtn) gameBtn.style.display = 'inline-block';
-        
-        // Обновляем аватар
         if (avatar) {
             avatar.textContent = currentUser.username.charAt(0).toUpperCase();
             avatar.style.display = 'inline-block';
@@ -625,23 +525,17 @@ function updateNavigation() {
     } else {
         console.log("Updating navigation for guest");
         
-        // Обновляем отображение гостя
         if (userSpan) userSpan.textContent = 'Гость';
-        
-        // Показываем/скрываем кнопки
         if (authBtn) authBtn.style.display = 'inline-block';
         if (logoutBtn) logoutBtn.style.display = 'none';
         if (profileBtn) profileBtn.style.display = 'none';
         if (gameBtn) gameBtn.style.display = 'inline-block';
-        
-        // Скрываем аватар
         if (avatar) {
             avatar.style.display = 'none';
         }
     }
 }
 
-// Обновление активной кнопки навигации
 function updateActiveNavButton() {
     const navButtons = document.querySelectorAll('.nav-btn');
     const currentPage = SPAState.pagename;
@@ -670,43 +564,6 @@ function logout() {
     switchToMainPage();
 }
 
-// Вспомогательная функция для хеширования пароля
-async function hashPassword(password) {
-    // Простое хеширование для демо
-    let hash = 0;
-    for (let i = 0; i < password.length; i++) {
-        const char = password.charCodeAt(i);
-        hash = ((hash << 5) - hash) + char;
-        hash = hash & hash;
-    }
-    return Math.abs(hash).toString(16);
-}
-
-// Создаем глобальный объект StorageUtils если его нет
-if (!window.StorageUtils) {
-    window.StorageUtils = {
-        hashPassword: hashPassword,
-        saveToStorage: function(key, data) {
-            try {
-                localStorage.setItem(key, JSON.stringify(data));
-                return true;
-            } catch (error) {
-                console.error('Ошибка сохранения:', error);
-                return false;
-            }
-        },
-        loadFromStorage: function(key) {
-            try {
-                const data = localStorage.getItem(key);
-                return data ? JSON.parse(data) : null;
-            } catch (error) {
-                console.error('Ошибка загрузки:', error);
-                return null;
-            }
-        }
-    };
-}
-
 // Экспортируем функции для глобального использования
 window.switchToMainPage = switchToMainPage;
 window.switchToGamePage = switchToGamePage;
@@ -729,21 +586,7 @@ window.updateUserStats = updateUserStats;
 window.updateCurrentUser = updateCurrentUser;
 
 window.currentUser = currentUser;
-window.db = db;
+window.database = database;
 
 // Инициализация при загрузке
 window.addEventListener('DOMContentLoaded', initApp);
-
-// Добавляем обработчик для сохранения БД при закрытии страницы
-window.addEventListener('beforeunload', function() {
-    if (db) {
-        try {
-            const data = db.export();
-            const buffer = Array.from(new Uint8Array(data));
-            localStorage.setItem('arkanoid_db', JSON.stringify({ data: buffer }));
-            console.log("База данных сохранена перед закрытием страницы");
-        } catch (error) {
-            console.error("Ошибка сохранения БД перед закрытием:", error);
-        }
-    }
-});
